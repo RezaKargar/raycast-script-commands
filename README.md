@@ -21,8 +21,10 @@ This repository contains a set of shell scripts designed to be used with Raycast
     - [Setting up the VPN check](#setting-up-the-vpn-check)
     - [Testing it](#testing-it)
     - [Uninstalling](#uninstalling)
+    - [Versions and updating](#versions-and-updating)
   - [Open Terminal](#open-terminal)
   - [Run Script](#run-script)
+- [Releasing](#releasing)
 - [Author](#author)
 - [License](#license)
 
@@ -195,6 +197,10 @@ Run **Status** to see what the guard can see: the command it found and its state
 
 Run **Uninstall** (`uninstall`, from any of the options) to remove the rule and its block in `init.lua`. It restarts Hammerspoon and keeps `~/.claude-guard` and Hammerspoon itself.
 
+#### Versions and updating
+
+Claude Guard has one version, shared by the script, the Raycast script command and the extension; what changed in each is in the [changelog](extensions/claude-guard/CHANGELOG.md). `./claude-guard/claude-guard.sh --version` prints it. **Status** shows the script's version next to the version of the rule Hammerspoon is running, and says `run Install to update` when they differ. Pulling or downloading a newer version replaces the script but not the installed rule, so **run Install again after updating** (in the extension, **Install / Update** shows an "Update available" tag). Install keeps your settings.
+
 ### Open Terminal
 
 Opens the Warp terminal application.
@@ -212,6 +218,25 @@ Runs predefined or custom scripts.
   - `mfa.sh` or `mfa`: Runs the `mfa.sh` script with sudo.
   - `mfa d`: Runs the `mfa.sh` script with the `d` argument and sudo.
   - Any other script name will be executed as provided.
+
+## Releasing
+
+Each extension is versioned on its own ([semantic versioning](https://semver.org/)) and published as a [GitHub Release](https://github.com/RezaKargar/raycast-script-commands/releases) tagged `<extension>-v<version>`, for example `claude-guard-v1.0.0` or `k8s-checks-v1.0.0`. The release notes come from the extension's `CHANGELOG.md`. Claude Guard's script, script command and extension share one version.
+
+### Using a release
+
+Download the extension's zip from the Releases page, unzip it, and run `npm install && npm run dev` inside the folder. Claude Guard releases also attach `claude-guard.sh` on its own, for use without Raycast, and a `SHA256SUMS` file to check the downloads. From a clone, `git checkout claude-guard-v1.0.0` gives the same code.
+
+### Making a release
+
+1. Bump the version. For Kubernetes Checks that is `version` in `extensions/k8s-checks/package.json`. For Claude Guard it is `version` in `extensions/claude-guard/package.json` and `CLAUDE_GUARD_VERSION` in `claude-guard/claude-guard.sh`, which must match. Use a patch version for fixes, a minor one for new features or settings, and a major one when existing settings or behaviour break. In an extension's folder, `npm version 1.1.0 --no-git-tag-version` updates `package.json` and `package-lock.json` together.
+2. In the extension's `CHANGELOG.md`, move what is under `## [Unreleased]` into a new `## [x.y.z] - YYYY-MM-DD` section.
+3. Optional dry run: `scripts/prepare-release.sh claude-guard-v1.1.0` checks that the tag, `package.json`, the script and the changelog agree, and builds the zip, checksums and release notes into `release/` (git-ignored). It publishes nothing.
+4. Commit and push, then tag and push the tag: `git tag claude-guard-v1.1.0 && git push origin claude-guard-v1.1.0`.
+
+The [release workflow](.github/workflows/release.yml) runs on that tag. It repeats the checks from step 3, builds the extension, and creates the GitHub Release with the `gh` CLI, attaching the zip (and for Claude Guard, `claude-guard.sh`) and `SHA256SUMS`. A tag with a suffix, such as `claude-guard-v1.1.0-beta.1`, is published as a pre-release.
+
+To publish from your own machine instead, run the dry run, push the tag, then: `gh release create claude-guard-v1.1.0 release/assets/* --title "Claude Guard 1.1.0" --notes-file release/notes.md --verify-tag`.
 
 ## Author
 

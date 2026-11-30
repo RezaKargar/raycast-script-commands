@@ -21,4 +21,8 @@ There is one preference:
 
 - **Settings Folder** (default `~/.claude-guard`): must be the folder the script uses (its `CLAUDE_GUARD_DIR`).
 
+## Version
+
+The version is in the title of **Manage Claude Guard** and is also the version of the script bundled with it. **Install / Update** shows an "Update available" tag when the rule Hammerspoon is running is older than that script; run it to update. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 The script on its own, or through the Raycast script command next to it, keeps working alongside this extension and uses the same settings. See the [main README](../../README.md#switching-between-them) to switch between the two.

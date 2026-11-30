@@ -9,6 +9,9 @@
 #
 # Usage: claude-guard.sh <action> [trusted Wi-Fi name]      (run it with "help" for the actions)
 
+# Version of this script and of the rule it installs. Bump it with a release (README: "Releasing").
+CLAUDE_GUARD_VERSION=1.0.0
+
 # ------------------------------------------------------------------------------
 # Configuration
 #
@@ -246,6 +249,7 @@ local S = {
 S.bundleIDs = S.targetBundleIDs
 S.appNames  = S.targetAppNames
 M.settings  = S
+M.version   = GUARD_VERSION or "unknown" -- stamped in front of this module by the installer
 
 ----------------------------------------------------------------------
 -- State
@@ -552,6 +556,7 @@ M._check = check -- exposed for testing
 ----------------------------------------------------------------------
 -- Start-up
 ----------------------------------------------------------------------
+log.i("claude-guard " .. M.version)
 loadTestMode()
 
 local count
@@ -740,9 +745,10 @@ do_install() {
   case "$CLAUDE_GUARD_DIR" in *']==]'*) die "CLAUDE_GUARD_DIR must not contain ]==]" ;; esac
   {
     printf 'local CONFIG_DIR = [==[%s]==]\n' "$CLAUDE_GUARD_DIR"
+    printf 'local GUARD_VERSION = [==[%s]==]\n' "$CLAUDE_GUARD_VERSION"
     emit_module
   } > "$MODULE_FILE.tmp" && mv "$MODULE_FILE.tmp" "$MODULE_FILE" || die "Could not write $MODULE_FILE"
-  say "OK  Installed the guard module ($MODULE_FILE)"
+  say "OK  Installed the guard module, version $CLAUDE_GUARD_VERSION ($MODULE_FILE)"
 
   touch "$INIT_FILE"
   if ! grep -qF -- "$BLOCK_BEGIN" "$INIT_FILE"; then
@@ -805,14 +811,30 @@ vpn_status_lines() {
   fi
 }
 
+# The version stamped into the installed module (empty if it was installed before versions existed).
+installed_rule_version() {
+  sed -n 's/^local GUARD_VERSION = \[==\[\(.*\)\]==\]$/\1/p' "$MODULE_FILE" 2>/dev/null | head -n 1
+}
+
 do_status() {
-  local app mins
+  local app mins rule
   if app=$(hs_app_path); then say "$HS_APP_NAME:      installed ($app)"; else say "$HS_APP_NAME:      NOT installed (run Install)"; fi
   if hs_running; then say "Running:          yes"; else say "Running:          no"; fi
   if [ -f "$MODULE_FILE" ] && grep -qF -- "$BLOCK_BEGIN" "$INIT_FILE" 2>/dev/null; then
     say "Guard installed:  yes"
   else
     say "Guard installed:  no (run Install)"
+  fi
+  say "Script version:    $CLAUDE_GUARD_VERSION"
+  if [ -f "$MODULE_FILE" ]; then
+    rule=$(installed_rule_version)
+    if [ -z "$rule" ]; then
+      say "Installed rule:    unknown (installed before versions existed): run Install to update"
+    elif [ "$rule" = "$CLAUDE_GUARD_VERSION" ]; then
+      say "Installed rule:    $rule"
+    else
+      say "Installed rule:    $rule (this script is $CLAUDE_GUARD_VERSION): run Install to update"
+    fi
   fi
   say ""
   say "Settings folder:   $CLAUDE_GUARD_DIR"
@@ -890,6 +912,7 @@ Actions:
   install [name]  Install or update Hammerspoon and the rule. A name replaces the trusted
                   Wi-Fi list; without one, the Wi-Fi you're on is learned on first start.
   status          Show whether it is installed and running, the settings and test mode.
+  version         Print the version of this script.
   test-on         Test mode: quit the configured test app instead of the target app.
   test-now        Test mode, pretending the current Wi-Fi is untrusted.
   test-off        Turn test mode off (the target app is protected again).
@@ -904,6 +927,7 @@ main() {
   case "${1:-}" in
     install)   do_install "${2:-}" ;;
     status)    do_status ;;
+    version|-v|--version) say "claude-guard $CLAUDE_GUARD_VERSION" ;;
     test-on|test-now) do_test "$1" ;;
     test-off)  do_test_off ;;
     uninstall) do_uninstall ;;

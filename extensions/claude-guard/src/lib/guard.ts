@@ -3,8 +3,11 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SCRIPT_SOURCE } from "./script.generated";
+import { SCRIPT_SOURCE, SCRIPT_VERSION } from "./script.generated";
 import { serializeConfig, serializeTrusted, settingsFromFiles, type Settings } from "./config";
+
+/** The extension and the script it bundles are released together, so this is both versions. */
+export const VERSION: string = SCRIPT_VERSION;
 
 type Prefs = { guardDir?: string };
 

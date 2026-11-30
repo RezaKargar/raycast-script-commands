@@ -1,6 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "k8s-checks",
+  "version": "1.0.0",
   "title": "Kubernetes Checks",
   "description": "Read-only checks on the Kubernetes environments in a .env file: how each canary went, and when each Secret last changed.",
   "icon": "extension-icon.png",

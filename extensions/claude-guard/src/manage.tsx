@@ -1,7 +1,7 @@
-import { Action, ActionPanel, Alert, confirmAlert, Icon, List, showToast, Toast } from "@raycast/api";
+import { Action, ActionPanel, Alert, Color, confirmAlert, Icon, List, showToast, Toast } from "@raycast/api";
 import { useEffect, useState } from "react";
 import SettingsForm from "./components/SettingsForm";
-import { guardDir, runScript } from "./lib/guard";
+import { guardDir, runScript, VERSION } from "./lib/guard";
 
 type Item = {
   id: string;
@@ -68,9 +68,16 @@ const ITEMS: Item[] = [
   },
 ];
 
+/** The version of the installed rule, from the "Installed rule:" line of Status (null if it isn't installed). */
+function installedRuleVersion(status: string | undefined): string | null {
+  return status?.match(/^Installed rule:\s+(\S+)/m)?.[1] ?? null;
+}
+
 export default function Command() {
   const [outputs, setOutputs] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<string | null>(null);
+  const rule = installedRuleVersion(outputs.status);
+  const outdated = rule !== null && rule !== VERSION; // "unknown" (installed before versions) counts too
 
   async function run(item: Item) {
     if (running) return;
@@ -102,14 +109,21 @@ export default function Command() {
   }, []);
 
   return (
-    <List isShowingDetail isLoading={running !== null} navigationTitle="Claude Guard">
+    <List isShowingDetail isLoading={running !== null} navigationTitle={`Claude Guard ${VERSION}`}>
       <List.Section title="Actions">
         {ITEMS.map((item) => (
           <List.Item
             key={item.id}
             title={item.title}
-            subtitle={item.subtitle}
+            subtitle={item.id === "install" && outdated ? `Rule ${rule} → ${VERSION}` : item.subtitle}
             icon={item.icon}
+            accessories={
+              item.id === "install" && outdated
+                ? [{ tag: { value: "Update available", color: Color.Orange } }]
+                : item.id === "status"
+                  ? [{ text: `v${VERSION}` }]
+                  : []
+            }
             detail={
               <List.Item.Detail
                 markdown={`\`\`\`text\n${outputs[item.id] ?? (item.id === "status" ? "Checking…" : "Press ↵ to run. The output shows here.")}\n\`\`\``}

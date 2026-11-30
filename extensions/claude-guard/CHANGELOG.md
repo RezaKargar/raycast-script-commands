@@ -1,0 +1,24 @@
+# Claude Guard Changelog
+
+All notable changes to Claude Guard (the script, the Raycast script command and this extension, which are
+released together) are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-30
+
+### Added
+
+- Quits an app (Claude desktop by default) within about a second when the Mac is on an untrusted Wi-Fi and Cisco AnyConnect is not connected, using a small Hammerspoon rule.
+- `claude-guard.sh`, a plain bash script with no dependency on Raycast: `install`, `status`, `test-on`, `test-now`, `test-off`, `uninstall`, `version`. Install sets up Hammerspoon first and stops if that fails.
+- A Raycast script command that calls the script, and this Raycast extension with a manage view (status, install/update, test mode, uninstall) and a settings form for every option and the trusted Wi-Fi names.
+- Settings in `~/.claude-guard` (copied once from the earlier `~/.raycast` or `~/.config` folders): target app, test app, trusted Wi-Fi list, poll interval, grace period, force-quit delay and more.
+- VPN detection through the AnyConnect command-line tool and through macOS's own VPN list (`scutil --nc list`, matched by `VPN_SERVICE_IDS`), so the App Store Cisco Secure Client, which has no command-line tool, works too.
+- Test mode that quits a separate test app instead of the real one, so the setup can be tried safely.
+- Versions: `claude-guard.sh --version`, the version stamped into the installed rule, and a Status warning (also shown in the extension as "Update available") when the installed rule is older than the script.
+
+### Changed
+
+- Anything but Connected counts as not connected: a VPN that is still connecting or reconnecting, and a VPN state that can't be read, both close the app (after the grace period, if one is set).
+- Closing an app shows a single message saying why, however long the app takes to quit.
