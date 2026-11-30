@@ -12,6 +12,8 @@ export default function SettingsForm() {
     validation: {
       targetBundleIds: (v) => validateField("targetBundleIds", v ?? ""),
       testBundleIds: (v) => validateField("testBundleIds", v ?? ""),
+      targetProcessNames: (v) => validateField("targetProcessNames", v ?? ""),
+      blockDomains: (v) => validateField("blockDomains", v ?? ""),
       vpnCliPaths: (v) => validateField("vpnCliPaths", v ?? ""),
       vpnServiceIds: (v) => validateField("vpnServiceIds", v ?? ""),
       pollSeconds: (v) => validateField("pollSeconds", v ?? ""),
@@ -72,7 +74,10 @@ export default function SettingsForm() {
         />
       )}
 
-      <Form.Description title="Target app" text="The app Claude Guard quits. Give a bundle ID, an app name, or both." />
+      <Form.Description
+        title="Target app"
+        text="What Claude Guard quits: an app (bundle ID and/or name) and command-line processes. It can also block domains."
+      />
       <Form.TextField
         title="Bundle IDs"
         placeholder="com.example.app, com.example.other"
@@ -84,6 +89,18 @@ export default function SettingsForm() {
         placeholder="Example"
         info="Comma-separated. Fallback match."
         {...itemProps.targetAppNames}
+      />
+      <Form.TextField
+        title="Process names"
+        placeholder="claude"
+        info="Command-line tools to quit, comma-separated, e.g. Claude Code (claude). Matches a process whose command starts with the name or a path ending in /name. Empty = off."
+        {...itemProps.targetProcessNames}
+      />
+      <Form.TextArea
+        title="Blocked domains"
+        placeholder="api.anthropic.com, claude.ai"
+        info="Blocked in /etc/hosts for every app while on an untrusted Wi-Fi without the VPN. Comma-separated exact names, no wildcards. Empty = off. Run Install / Update after enabling: it sets up a small root helper and asks for your password once."
+        {...itemProps.blockDomains}
       />
 
       <Form.Separator />
