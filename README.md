@@ -84,7 +84,7 @@ Two Kubernetes checks as interactive Raycast views, refreshing while open. Read-
 
 ### Claude Guard
 
-Quits an app (Claude desktop by default) the moment the Mac is on a Wi-Fi network you don't trust and Cisco AnyConnect isn't connected. A small [Hammerspoon](https://www.hammerspoon.org) rule does the watching, and everything about it is configurable.
+Quits an app (Claude desktop by default) and command-line tools (Claude Code by default), and blocks Anthropic / Claude domains for the whole Mac, the moment the Mac is on a Wi-Fi network you don't trust and Cisco AnyConnect isn't connected. A small [Hammerspoon](https://www.hammerspoon.org) rule does the watching, and everything about it is configurable.
 
 The tool itself is [claude-guard/claude-guard.sh](claude-guard/claude-guard.sh): plain bash that you can run from a terminal and that doesn't depend on Raycast. Raycast can drive it two ways, a script command or an extension with a settings UI. All of them run that same script and share one settings folder, so you can use any of them, or switch whenever you like.
 
@@ -150,6 +150,8 @@ Earlier versions kept their settings in `~/.raycast/claude-guard` or `~/.config/
   2. Name is in the trusted list: does nothing.
   3. Otherwise, if the target app is running, it checks the VPN two ways: the AnyConnect command-line tool (`vpn state`), if you have it, and macOS's own VPN list (`scutil --nc list`), which is how the App Store version, with no command-line tool, shows up (see [Setting up the VPN check](#setting-up-the-vpn-check)). **Connected** on either leaves the app alone. Anything else (Disconnected, **Connecting**, Reconnecting) counts as not connected: a VPN that is still coming up doesn't protect you yet. The app is quit after `GRACE_SECONDS` (0 = immediately; raise it if AnyConnect auto-connects a few seconds after you join), and force-quit after `FORCE_QUIT_AFTER` seconds if it ignores the request. You get **one** on-screen message per close, saying why (not once per check, even if the app is slow to quit).
   4. If neither check can be read (no command-line tool found and no VPN service matching `VPN_SERVICE_IDS`, or the answers hang or make no sense), the VPN counts as **not connected** and is handled like Disconnected, so the app is quit (after `GRACE_SECONDS`) and the one closing message says the VPN state can't be read. Fix `VPN_CLI_PATHS` or `VPN_SERVICE_IDS` and it goes away.
+- **Claude Code.** Processes named in `TARGET_PROCESS_NAMES` (default `claude`, which is how Claude Code shows up) are quit together with the target app, the same way.
+- **Domain blocking.** While the app would be blocked (step 3 or 4, after `GRACE_SECONDS`), the domains in `BLOCK_DOMAINS` are added to `/etc/hosts` as `0.0.0.0` / `::`, so no app on the Mac can reach them, whether or not the target app is running. They are removed as soon as the Wi-Fi is trusted or the VPN connects. Hammerspoon can't edit `/etc/hosts` itself, so Install puts a small root-owned helper in `/usr/local/libexec/claude-guard-hosts` and a sudoers rule (`/etc/sudoers.d/claude-guard`) that lets you run only that helper without a password; macOS asks for your password once. The helper only adds or removes its own marked block and refuses anything that isn't a plain domain name. Limits: exact names only (no wildcards), and an app that uses its own DNS (DNS over HTTPS) or hard-coded IP addresses gets around it. Not applied in test mode.
 - **Trusted Wi-Fi.** If the trusted list is empty, the Wi-Fi you're on when Hammerspoon first starts is saved as trusted, and an on-screen message shows its name. Only Wi-Fi names are judged; Ethernet and USB tethering are not.
 - **macOS permissions.** Allow Hammerspoon **Accessibility**, and **Location Services**: macOS won't let any app read the Wi-Fi name without it.
 
@@ -161,6 +163,8 @@ Settings live in `~/.claude-guard/config` (`KEY=value`, one per line, comments o
 | --- | --- | --- |
 | `TARGET_BUNDLE_IDS` | `com.anthropic.claudefordesktop` | App(s) to quit, by bundle ID (comma-separated). Find one with `osascript -e 'id of app "App Name"'`. |
 | `TARGET_APP_NAMES` | `Claude` | Same, by app name (fallback). |
+| `TARGET_PROCESS_NAMES` | `claude` | Command-line process(es) to quit, e.g. Claude Code. A process counts when its command starts with the name or a path ending in `/name`. Empty = off. |
+| `BLOCK_DOMAINS` | `api.anthropic.com,console.anthropic.com,statsig.anthropic.com,anthropic.com,www.anthropic.com,claude.ai,www.claude.ai,api.claude.ai,claude.com,www.claude.com,platform.claude.com` | Domains blocked in `/etc/hosts` for the whole Mac while blocked. Exact names, comma-separated. Empty = off (Install then skips the helper). |
 | `TEST_BUNDLE_IDS` / `TEST_APP_NAMES` | *(empty)* | Test app(s), quit instead of the target while test mode is on. No default: set an app you don't mind closing, or test mode refuses to turn on. |
 | `VPN_CLI_PATHS` | `/opt/cisco/secureclient/bin/vpn,/opt/cisco/anyconnect/bin/vpn` | Full path(s) to the AnyConnect / Secure Client command-line tool (`vpn`), tried in order; not a bundle ID. Not every install has it (the Mac App Store version doesn't). |
 | `VPN_SERVICE_IDS` | `com.cisco.anyconnect,com.cisco.secureclient` | VPN services macOS lists itself (`scutil --nc list`): a service whose identifier or name contains one of these (comma-separated, any case) counts as the VPN. Connected if either this or the command-line tool says so. Empty turns this check off. If neither check can be read, the VPN counts as not connected and the app is quit, with a warning. |
@@ -195,7 +199,7 @@ Run **Status** to see what the guard can see: the command it found and its state
 
 #### Uninstalling
 
-Run **Uninstall** (`uninstall`, from any of the options) to remove the rule and its block in `init.lua`. It restarts Hammerspoon and keeps `~/.claude-guard` and Hammerspoon itself.
+Run **Uninstall** (`uninstall`, from any of the options) to remove the rule and its block in `init.lua`, plus the domain blocking helper, its sudoers rule and its block in `/etc/hosts` (asks for your password). It restarts Hammerspoon and keeps `~/.claude-guard` and Hammerspoon itself.
 
 #### Versions and updating
 

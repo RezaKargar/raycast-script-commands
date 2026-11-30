@@ -1,6 +1,6 @@
 # Claude Guard (Raycast extension)
 
-A settings UI and controls for [Claude Guard](../../README.md#claude-guard): quit an app (Claude desktop by default) the moment the Mac is on a Wi-Fi network you don't trust and Cisco AnyConnect isn't connected.
+A settings UI and controls for [Claude Guard](../../README.md#claude-guard): quit an app (Claude desktop by default) and Claude Code, and block Anthropic / Claude domains, the moment the Mac is on a Wi-Fi network you don't trust and Cisco AnyConnect isn't connected.
 
 ## Commands
 

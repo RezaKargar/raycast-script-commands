@@ -7,6 +7,8 @@
 export type Settings = {
   targetBundleIds: string;
   targetAppNames: string;
+  targetProcessNames: string;
+  blockDomains: string;
   testBundleIds: string;
   testAppNames: string;
   vpnCliPaths: string;
@@ -26,6 +28,9 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   targetBundleIds: "com.anthropic.claudefordesktop",
   targetAppNames: "Claude",
+  targetProcessNames: "claude",
+  blockDomains:
+    "api.anthropic.com,console.anthropic.com,statsig.anthropic.com,anthropic.com,www.anthropic.com,claude.ai,www.claude.ai,api.claude.ai,claude.com,www.claude.com,platform.claude.com",
   testBundleIds: "",
   testAppNames: "",
   vpnCliPaths: "/opt/cisco/secureclient/bin/vpn,/opt/cisco/anyconnect/bin/vpn",
@@ -59,6 +64,25 @@ const ENTRIES: Entry[] = [
     ],
   },
   { key: "TARGET_APP_NAMES", prop: "targetAppNames", kind: "string", comment: [] },
+  {
+    key: "TARGET_PROCESS_NAMES",
+    prop: "targetProcessNames",
+    kind: "string",
+    comment: [
+      'Command-line process(es) to quit, e.g. Claude Code ("claude"). A process counts when its command',
+      "starts with this name or a path ending in /name. Empty = off.",
+    ],
+  },
+  {
+    key: "BLOCK_DOMAINS",
+    prop: "blockDomains",
+    kind: "string",
+    comment: [
+      "Domains blocked in /etc/hosts while the app is being blocked (untrusted Wi-Fi without the VPN), so",
+      "nothing on this Mac can reach them. Exact names, no wildcards. Empty = off. Needs Install to set up",
+      "a small root-owned helper (it asks for your password once).",
+    ],
+  },
   {
     key: "TEST_BUNDLE_IDS",
     prop: "testBundleIds",
@@ -251,6 +275,15 @@ export function serializeTrusted(textarea: string): string {
 // ---------------------------------------------------------------- validation
 
 const LIST_ITEM = /^[A-Za-z0-9._-]+$/;
+// Same rule as the root hosts helper in claude-guard.sh, which refuses anything else.
+const DOMAIN = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+
+function firstBad(list: string, ok: RegExp): string | undefined {
+  return list
+    .split(",")
+    .map((x) => x.trim())
+    .find((x) => x !== "" && !ok.test(x));
+}
 
 function isNumber(v: string): boolean {
   return v.trim() !== "" && Number.isFinite(Number(v));
@@ -270,9 +303,15 @@ export function validateSettings(s: Settings): Errors {
     if (bad.length > 0) errors[prop] = `Not a bundle ID: ${bad[0]} (letters, digits, dots and dashes only)`;
   }
 
-  if (s.targetBundleIds.trim() === "" && s.targetAppNames.trim() === "") {
-    errors.targetBundleIds = "Set a bundle ID or an app name, or Claude Guard has nothing to quit";
+  if (s.targetBundleIds.trim() === "" && s.targetAppNames.trim() === "" && s.targetProcessNames.trim() === "") {
+    errors.targetBundleIds = "Set a bundle ID, an app name or a process name, or Claude Guard has nothing to quit";
   }
+
+  const badProcess = firstBad(s.targetProcessNames, LIST_ITEM);
+  if (badProcess)
+    errors.targetProcessNames = `Not a process name: ${badProcess} (letters, digits, dots, dashes, underscores)`;
+  const badDomain = firstBad(s.blockDomains, DOMAIN);
+  if (badDomain) errors.blockDomains = `Not a domain name: ${badDomain} (exact names, no wildcards)`;
 
   if (!isNumber(s.pollSeconds) || Number(s.pollSeconds) < 0.2) errors.pollSeconds = "A number, at least 0.2";
   if (!isNumber(s.graceSeconds) || Number(s.graceSeconds) < 0) errors.graceSeconds = "A number, 0 or more";
