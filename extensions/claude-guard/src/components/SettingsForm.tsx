@@ -93,13 +93,13 @@ export default function SettingsForm() {
       <Form.TextField
         title="Process names"
         placeholder="claude"
-        info="Command-line tools to quit, comma-separated, e.g. Claude Code (claude). Matches a process whose command starts with the name or a path ending in /name. Empty = off."
+        info="Command-line tools to quit, comma-separated, e.g. Claude Code (claude). A plain name matches a command that starts with it or a path ending in /name; an entry with a / matches anywhere in the command line (e.g. @anthropic-ai/claude-code/cli.js for npm installs). Empty = off."
         {...itemProps.targetProcessNames}
       />
       <Form.TextArea
         title="Blocked domains"
         placeholder="api.anthropic.com, claude.ai"
-        info="Blocked in /etc/hosts for every app while on an untrusted Wi-Fi without the VPN. Comma-separated exact names, no wildcards. Empty = off. Run Install / Update after enabling: it sets up a small root helper and asks for your password once."
+        info="Blocked in /etc/hosts for every app while on an untrusted Wi-Fi without the VPN. Comma-separated exact names, no wildcards. Empty = off. The domains are built into a small root helper, so run Install / Update after changing them (it asks for your password)."
         {...itemProps.blockDomains}
       />
 

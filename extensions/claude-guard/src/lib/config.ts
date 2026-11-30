@@ -1,3 +1,5 @@
+import { SCRIPT_DEFAULTS } from "./script.generated";
+
 // Reads and writes Claude Guard's config (KEY=value lines) and its trusted Wi-Fi list.
 // Pure functions only (no Raycast imports), so they can be tested on their own.
 //
@@ -24,27 +26,6 @@ export type Settings = {
   trustedSsids: string;
 };
 
-// Same defaults as the DEFAULT_* values at the top of claude-guard.sh.
-export const DEFAULT_SETTINGS: Settings = {
-  targetBundleIds: "com.anthropic.claudefordesktop",
-  targetAppNames: "Claude",
-  targetProcessNames: "claude",
-  blockDomains:
-    "api.anthropic.com,console.anthropic.com,statsig.anthropic.com,anthropic.com,www.anthropic.com,claude.ai,www.claude.ai,api.claude.ai,claude.com,www.claude.com,platform.claude.com",
-  testBundleIds: "",
-  testAppNames: "",
-  vpnCliPaths: "/opt/cisco/secureclient/bin/vpn,/opt/cisco/anyconnect/bin/vpn",
-  vpnServiceIds: "com.cisco.anyconnect,com.cisco.secureclient",
-  pollSeconds: "1",
-  graceSeconds: "0",
-  forceQuitAfter: "2",
-  vpnTimeoutSeconds: "3",
-  testExpiryMinutes: "120",
-  keepBlocked: true,
-  learnTrusted: true,
-  trustedSsids: "",
-};
-
 type StringProp = Exclude<keyof Settings, "keepBlocked" | "learnTrusted" | "trustedSsids">;
 type BoolProp = "keepBlocked" | "learnTrusted";
 
@@ -69,8 +50,9 @@ const ENTRIES: Entry[] = [
     prop: "targetProcessNames",
     kind: "string",
     comment: [
-      'Command-line process(es) to quit, e.g. Claude Code ("claude"). A process counts when its command',
-      "starts with this name or a path ending in /name. Empty = off.",
+      'Command-line process(es) to quit, e.g. Claude Code ("claude"). A plain name counts when the command',
+      "starts with it or with a path ending in /name; an entry with a / counts anywhere in the command line",
+      '(e.g. "@anthropic-ai/claude-code/cli.js" for "node .../cli.js"). Empty = off.',
     ],
   },
   {
@@ -79,8 +61,8 @@ const ENTRIES: Entry[] = [
     kind: "string",
     comment: [
       "Domains blocked in /etc/hosts while the app is being blocked (untrusted Wi-Fi without the VPN), so",
-      "nothing on this Mac can reach them. Exact names, no wildcards. Empty = off. Needs Install to set up",
-      "a small root-owned helper (it asks for your password once).",
+      "nothing on this Mac can reach them. Exact names, no wildcards. Empty = off. They are built into a small",
+      "root-owned helper, so after changing them run Install again (it asks for your password).",
     ],
   },
   {
@@ -165,6 +147,17 @@ const ENTRIES: Entry[] = [
     comment: ["Test mode switches itself off after this many minutes."],
   },
 ];
+
+// The DEFAULT_* values of claude-guard.sh (bundled at build time), so the defaults live in one place.
+export const DEFAULT_SETTINGS: Settings = (() => {
+  const s = { trustedSsids: "" } as Settings;
+  for (const e of ENTRIES) {
+    const raw = SCRIPT_DEFAULTS[e.key] ?? "";
+    if (e.kind === "bool") s[e.prop] = parseBool(raw, false);
+    else s[e.prop] = raw;
+  }
+  return s;
+})();
 
 const FRESH_HEADER = [
   "# Claude Guard settings. Format: KEY=value, one per line; comments go on their own line.",
@@ -275,6 +268,7 @@ export function serializeTrusted(textarea: string): string {
 // ---------------------------------------------------------------- validation
 
 const LIST_ITEM = /^[A-Za-z0-9._-]+$/;
+const PROCESS_ITEM = /^[A-Za-z0-9._@/-]+$/;
 // Same rule as the root hosts helper in claude-guard.sh, which refuses anything else.
 const DOMAIN = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
@@ -307,9 +301,8 @@ export function validateSettings(s: Settings): Errors {
     errors.targetBundleIds = "Set a bundle ID, an app name or a process name, or Claude Guard has nothing to quit";
   }
 
-  const badProcess = firstBad(s.targetProcessNames, LIST_ITEM);
-  if (badProcess)
-    errors.targetProcessNames = `Not a process name: ${badProcess} (letters, digits, dots, dashes, underscores)`;
+  const badProcess = firstBad(s.targetProcessNames, PROCESS_ITEM);
+  if (badProcess) errors.targetProcessNames = `Not a process name: ${badProcess} (letters, digits and . _ @ / - only)`;
   const badDomain = firstBad(s.blockDomains, DOMAIN);
   if (badDomain) errors.blockDomains = `Not a domain name: ${badDomain} (exact names, no wildcards)`;
 

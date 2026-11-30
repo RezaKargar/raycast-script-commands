@@ -26,13 +26,14 @@
 : "${HS_START_TIMEOUT:=20}"                           # seconds to wait for Hammerspoon to start
 : "${EXTRA_PATH:=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin}"
 : "${SCUTIL:=/usr/sbin/scutil}"                         # macOS tool that lists VPN services (Status only)
-: "${HOSTS_HELPER:=/usr/local/libexec/claude-guard-hosts}"  # root-owned helper that edits /etc/hosts (installed only if BLOCK_DOMAINS is set)
+: "${HOSTS_HELPER:=/Library/PrivilegedHelperTools/claude-guard-hosts}"  # root-owned helper that edits /etc/hosts (installed only if BLOCK_DOMAINS is set)
+: "${LEGACY_HOSTS_HELPERS=/usr/local/libexec/claude-guard-hosts}"     # earlier helper locations (colon-separated), removed on install
 : "${HOSTS_SUDOERS:=/etc/sudoers.d/claude-guard}"         # lets Hammerspoon run that one helper without a password
 
 # Defaults written into the config file the first time you install:
 : "${DEFAULT_TARGET_BUNDLE_IDS:=com.anthropic.claudefordesktop}"
 : "${DEFAULT_TARGET_APP_NAMES:=Claude}"
-: "${DEFAULT_TARGET_PROCESS_NAMES:=claude}"           # command-line tools to quit (Claude Code)
+: "${DEFAULT_TARGET_PROCESS_NAMES:=claude,@anthropic-ai/claude-code/cli.js}"  # command-line tools to quit (Claude Code, native and npm)
 : "${DEFAULT_BLOCK_DOMAINS:=api.anthropic.com,console.anthropic.com,statsig.anthropic.com,anthropic.com,www.anthropic.com,claude.ai,www.claude.ai,api.claude.ai,claude.com,www.claude.com,platform.claude.com}"
 : "${DEFAULT_TEST_BUNDLE_IDS:=}"                     # no default test app: set one to use test mode
 : "${DEFAULT_TEST_APP_NAMES:=}"
@@ -175,7 +176,8 @@ cat <<'LUA_GUARD_EOF'
 -- Every setting lives in <config dir>/config (key=value). Trusted Wi-Fi names
 -- live in <config dir>/trusted_ssids.txt (one per line). If that list is empty the
 -- Wi-Fi you're on at first start is saved as trusted.
--- CONFIG_DIR is defined on the first line of this file by the installer.
+-- CONFIG_DIR, HOSTS_HELPER and DEFAULTS (the DEFAULT_* values of claude-guard.sh) are defined at the
+-- top of this file by the installer, so the defaults live in one place.
 
 local M = {}
 local log = hs.logger.new("claudeGuard", "info")
@@ -194,7 +196,7 @@ local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function readConfig()
   local cfg = {}
   local f = io.open(FILES.config, "r")
-  if not f then return cfg end
+  if not f then return cfg, false end
   for line in f:lines() do
     if not line:match("^%s*#") then
       local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
@@ -205,7 +207,7 @@ local function readConfig()
     end
   end
   f:close()
-  return cfg
+  return cfg, true
 end
 
 local function list(v)
@@ -232,25 +234,25 @@ local function optionalSeconds(v, default) -- number of seconds, or "off"/"0"/"f
   return tonumber(v) or default
 end
 
-local cfg = readConfig()
+local cfg, hasConfig = readConfig()
+-- An absent key takes the default; an explicit empty value turns a list (and the feature) off.
+local function get(k) if cfg[k] == nil then return DEFAULTS[k] end return cfg[k] end
 local S = {
-  targetBundleIDs   = list(cfg.TARGET_BUNDLE_IDS),
-  targetAppNames    = list(cfg.TARGET_APP_NAMES),
-  -- Absent key = the defaults below; an explicit empty value turns the feature off.
-  targetProcesses   = list(cfg.TARGET_PROCESS_NAMES == nil and "claude" or cfg.TARGET_PROCESS_NAMES),
-  blockDomains      = list(cfg.BLOCK_DOMAINS == nil and "api.anthropic.com,console.anthropic.com,statsig.anthropic.com,anthropic.com,www.anthropic.com,claude.ai,www.claude.ai,api.claude.ai,claude.com,www.claude.com,platform.claude.com" or cfg.BLOCK_DOMAINS),
-  testBundleIDs     = list(cfg.TEST_BUNDLE_IDS),
-  testAppNames      = list(cfg.TEST_APP_NAMES),
-  vpnCLIs           = list(cfg.VPN_CLI_PATHS),
-  -- Absent key = the Cisco defaults below; an explicit empty value turns this check off.
-  vpnServiceIDs     = list(cfg.VPN_SERVICE_IDS == nil and "com.cisco.anyconnect,com.cisco.secureclient" or cfg.VPN_SERVICE_IDS),
-  pollSeconds       = math.max(0.2, num(cfg.POLL_SECONDS, 1)),
-  graceSeconds      = math.max(0, num(cfg.GRACE_SECONDS, 0)),
-  forceQuitAfter    = optionalSeconds(cfg.FORCE_QUIT_AFTER, 2),
-  vpnTimeoutSeconds = math.max(1, num(cfg.VPN_TIMEOUT_SECONDS, 3)),
-  keepBlocked       = bool(cfg.KEEP_BLOCKED, true),
-  learnTrusted      = bool(cfg.LEARN_TRUSTED, true),
-  testExpirySeconds = num(cfg.TEST_EXPIRY_MINUTES, 120) * 60,
+  targetBundleIDs   = list(get("TARGET_BUNDLE_IDS")),
+  targetAppNames    = list(get("TARGET_APP_NAMES")),
+  targetProcesses   = list(get("TARGET_PROCESS_NAMES")),
+  blockDomains      = list(get("BLOCK_DOMAINS")),
+  testBundleIDs     = list(get("TEST_BUNDLE_IDS")),
+  testAppNames      = list(get("TEST_APP_NAMES")),
+  vpnCLIs           = list(get("VPN_CLI_PATHS")),
+  vpnServiceIDs     = list(get("VPN_SERVICE_IDS")),
+  pollSeconds       = math.max(0.2, num(get("POLL_SECONDS"), tonumber(DEFAULTS.POLL_SECONDS))),
+  graceSeconds      = math.max(0, num(get("GRACE_SECONDS"), tonumber(DEFAULTS.GRACE_SECONDS))),
+  forceQuitAfter    = optionalSeconds(get("FORCE_QUIT_AFTER"), tonumber(DEFAULTS.FORCE_QUIT_AFTER)),
+  vpnTimeoutSeconds = math.max(1, num(get("VPN_TIMEOUT_SECONDS"), tonumber(DEFAULTS.VPN_TIMEOUT_SECONDS))),
+  keepBlocked       = bool(get("KEEP_BLOCKED"), bool(DEFAULTS.KEEP_BLOCKED, true)),
+  learnTrusted      = bool(get("LEARN_TRUSTED"), bool(DEFAULTS.LEARN_TRUSTED, true)),
+  testExpirySeconds = num(get("TEST_EXPIRY_MINUTES"), tonumber(DEFAULTS.TEST_EXPIRY_MINUTES)) * 60,
 }
 S.bundleIDs = S.targetBundleIDs
 S.appNames  = S.targetAppNames
@@ -269,7 +271,12 @@ local quitPids      = {}      -- pids we've already asked to quit and told the u
 local T = { active = false, pretendUntrusted = false, expiresAt = nil } -- test mode
 local hostsBlocked = nil     -- nil = unknown (startup, or the last change failed): the next check sets it
 local warnedHosts  = false
-local HOSTS_HELPER = "/usr/local/libexec/claude-guard-hosts"
+local hostsRetryAt = 0       -- after a failed change, wait until then (backoff doubles up to 5 min)
+local hostsBackoff = 5
+local lastVpnQuery = 0
+-- shortcut: with nothing to quit running, domain blocking re-asks the VPN only every 10 s, so lifting the
+-- block after the VPN connects can lag up to 10 s. Make it a setting if that matters.
+local IDLE_VPN_SECONDS = 10
 
 ----------------------------------------------------------------------
 -- Helpers
@@ -350,13 +357,22 @@ local function learnTrusted(ssid)
     '". The target app closes on any other Wi-Fi unless Cisco AnyConnect is connected.', 10)
 end
 
--- Command-line processes (Claude Code runs as "claude") whose first argument is NAME or ends in /NAME.
+-- Command-line processes. A plain name matches a command whose first word is NAME or ends in /NAME
+-- (Claude Code runs as "claude"); an entry with a "/" matches anywhere in the command line
+-- (e.g. "@anthropic-ai/claude-code/cli.js" for "node .../cli.js").
 -- Returned as objects with the same methods enforce() uses on hs.application objects.
 local function runningProcesses()
   local found = {}
   for _, name in ipairs(S.processes) do
-    if name:match("^[%w._-]+$") then -- keeps the pgrep pattern below safe to quote
-      local pattern = "^([^ ]*/)?" .. (name:gsub("%.", "\\.")) .. "( |$)"
+    if name:match("^[%w._@/-]+$") then -- keeps the pgrep pattern below safe to quote
+      local function esc(x) return (x:gsub("%.", "\\.")) end
+      local pattern
+      if name:find("/", 1, true) then
+        -- "[c]ode" matches "code" but not the pattern text itself, so pgrep's own shell isn't found.
+        pattern = "[" .. name:sub(1, 1) .. "]" .. esc(name:sub(2))
+      else
+        pattern = "^([^ ]*/)?" .. esc(name) .. "( |$)"
+      end
       local out = hs.execute("/usr/bin/pgrep -f '" .. pattern .. "'") or ""
       for pid in out:gmatch("%d+") do
         local n = tonumber(pid)
@@ -368,7 +384,7 @@ local function runningProcesses()
         })
       end
     else
-      log.w("ignoring TARGET_PROCESS_NAMES entry " .. name .. " (letters, digits, dots, dashes, underscores only)")
+      log.w("ignoring TARGET_PROCESS_NAMES entry " .. name .. " (letters, digits and . _ @ / - only)")
     end
   end
   return found
@@ -506,11 +522,11 @@ local function enforce(apps, reason, seconds)
   end
 end
 
--- Adds (block = true) or removes the managed BLOCK_DOMAINS block in /etc/hosts, through the root helper
--- that install sets up. Only runs when the wanted state changes.
+-- Adds (block = true) or removes the managed block in /etc/hosts, through the root helper that install
+-- sets up (the domains are built into the helper). Only runs when the wanted state changes.
 local function setHosts(block)
   if #S.blockDomains == 0 or T.active then block = false end
-  if hostsBlocked == block then return end
+  if hostsBlocked == block or os.time() < hostsRetryAt then return end
   hostsBlocked = block
   if not hs.fs.attributes(HOSTS_HELPER) then
     if block and not warnedHosts then
@@ -520,18 +536,22 @@ local function setHosts(block)
     end
     return
   end
-  local args = { "-n", HOSTS_HELPER, block and "block" or "unblock" }
-  if block then for _, d in ipairs(S.blockDomains) do table.insert(args, d) end end
-  M.hostsTask = hs.task.new("/usr/bin/sudo", function(code, _, err)
-    if code == 0 then log.i(block and "blocked domains in /etc/hosts" or "unblocked domains in /etc/hosts"); return end
-    hostsBlocked = nil -- try again on the next check
-    log.e("hosts helper failed (" .. tostring(code) .. "): " .. tostring(err))
+  local function failed(why)
+    hostsBlocked = nil -- try again after the backoff
+    hostsRetryAt = os.time() + hostsBackoff
+    hostsBackoff = math.min(hostsBackoff * 2, 300)
+    log.e("hosts helper failed: " .. why)
     if not warnedHosts then
       warnedHosts = true
-      hs.alert.show("Claude guard: couldn't change /etc/hosts - run Install again", 8)
+      hs.alert.show("Claude guard: couldn't change /etc/hosts (" .. why .. ")", 8)
     end
-  end, args)
-  if not (M.hostsTask and M.hostsTask:start()) then hostsBlocked = nil end
+  end
+  M.hostsTask = hs.task.new("/usr/bin/sudo", function(code, _, err)
+    if code ~= 0 then failed(trim(err or "") ~= "" and trim(err) or ("exit " .. tostring(code))); return end
+    hostsBackoff, warnedHosts = 5, false
+    log.i(block and "blocked domains in /etc/hosts" or "unblocked domains in /etc/hosts")
+  end, { "-n", HOSTS_HELPER, block and "block" or "unblock" })
+  if not (M.hostsTask and M.hostsTask:start()) then failed("could not start sudo") end
 end
 
 local function clearBlock()
@@ -544,7 +564,8 @@ end
 ----------------------------------------------------------------------
 -- The check
 ----------------------------------------------------------------------
-local function check()
+-- force = true for events that need an answer now (Wi-Fi change, wake, start-up).
+local function check(force)
   if checking then return end
 
   -- Test mode times out on its own; reload to go back to normal protection.
@@ -572,6 +593,9 @@ local function check()
   local apps = runningApps()
   local blocking = #S.blockDomains > 0 and not T.active
   if #apps == 0 and not blocking then blockedSince = nil; quitPids = {}; return end
+  -- Nothing to quit, only domains to (un)block: don't ask the VPN on every poll.
+  if #apps == 0 and not force and os.time() - lastVpnQuery < IDLE_VPN_SECONDS then return end
+  lastVpnQuery = os.time()
   local alive = {}
   for _, a in ipairs(apps) do alive[a:pid()] = true end
   for pid in pairs(quitPids) do
@@ -633,7 +657,10 @@ else
   log.i("trusted Wi-Fi name(s): " .. count)
 end
 
-if #S.bundleIDs == 0 and #S.appNames == 0 and #S.processes == 0 then
+if not hasConfig then
+  log.e("no config at " .. FILES.config .. "; using the defaults")
+  hs.alert.show("Claude guard: no config found at " .. FILES.config .. " - using the defaults. Run Install.", 8)
+elseif #S.bundleIDs == 0 and #S.appNames == 0 and #S.processes == 0 then
   log.e("no target app configured in " .. FILES.config)
   hs.alert.show("Claude guard: no target app set in " .. FILES.config, 8)
 end
@@ -654,20 +681,20 @@ end)
 
 -- Triggers: Wi-Fi change and the app being launched react immediately; wake from sleep
 -- and a steady poll (pollSeconds) catch everything else, including VPN changes.
-M.wifiWatcher = hs.wifi.watcher.new(function() hs.timer.doAfter(0.1, check) end)
+M.wifiWatcher = hs.wifi.watcher.new(function() hs.timer.doAfter(0.1, function() check(true) end) end)
 M.wifiWatcher:watchingFor({ "SSIDChange" }):start()
 
 M.appWatcher = hs.application.watcher.new(function(_, event)
-  if event == hs.application.watcher.launched then hs.timer.doAfter(0.2, check) end
+  if event == hs.application.watcher.launched then hs.timer.doAfter(0.2, function() check(false) end) end
 end)
 M.appWatcher:start()
 
 M.sleepWatcher = hs.caffeinate.watcher.new(function(event)
-  if event == hs.caffeinate.watcher.systemDidWake then hs.timer.doAfter(1, check) end
+  if event == hs.caffeinate.watcher.systemDidWake then hs.timer.doAfter(1, function() check(true) end) end
 end)
 M.sleepWatcher:start()
 
-M.timer = hs.timer.doEvery(S.pollSeconds, check)
+M.timer = hs.timer.doEvery(S.pollSeconds, function() check(false) end)
 
 -- Auto-reload when the config, trusted list, test flag or this module changes.
 local function reloadOn(dir, patterns)
@@ -682,7 +709,7 @@ end
 M.configWatcher = reloadOn(CONFIG_DIR, { "/config$", "/trusted_ssids%.txt$", "/test_mode$" })
 M.moduleWatcher = reloadOn(hs.configdir, { "/claude_guard%.lua$" })
 
-check()
+check(true)
 return M
 LUA_GUARD_EOF
 }
@@ -691,34 +718,39 @@ LUA_GUARD_EOF
 # Domain blocking (/etc/hosts)
 #
 # Hammerspoon runs as you and can't edit /etc/hosts, so install puts a small root-owned helper in
-# $HOSTS_HELPER plus a sudoers rule that lets you run exactly that helper without a password. The
-# helper only ever adds or removes its own marked block, and only maps names to 0.0.0.0 / ::.
+# $HOSTS_HELPER plus a sudoers rule that lets you run exactly "<helper> block" and "<helper> unblock"
+# without a password. The domains are written into the helper at install time; it takes nothing else
+# from the caller, sets its own PATH, and only adds or removes its own marked block.
 # ------------------------------------------------------------------------------
+DOMAIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$'
+
+# The helper script, with the given (already validated) domains built in.
 emit_hosts_helper() {
+  printf '#!/bin/bash -p\n'
+  printf '# claude-guard-hosts (installed by claude-guard.sh): adds or removes claude-guard'"'"'s block in /etc/hosts.\n'
+  printf '# Usage: claude-guard-hosts block|unblock. Re-run claude-guard.sh install to change the domains.\n'
+  printf 'DOMAINS=(%s)\n' "$*"
 cat <<'HOSTS_HELPER_EOF'
-#!/bin/bash
-# claude-guard-hosts (installed by claude-guard.sh): adds or removes claude-guard's block in /etc/hosts.
-# Usage: claude-guard-hosts block <domain>...  |  claude-guard-hosts unblock
 set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin   # never trust the caller's PATH: this runs as root
 HOSTS=/etc/hosts
 BEGIN="# >>> claude-guard >>>"
 END="# <<< claude-guard <<<"
-action="${1:-}"; shift || true
-case "$action" in block|unblock) ;; *) echo "usage: $0 block <domain>... | unblock" >&2; exit 2 ;; esac
-for d in "$@"; do
-  [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] \
-    || { echo "not a domain name: $d" >&2; exit 2; }
-done
-tmp=$(mktemp /etc/hosts.claude-guard.XXXXXX)
-trap 'rm -f "$tmp"' EXIT
-awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$HOSTS" > "$tmp"
-if [ "$action" = block ] && [ "$#" -gt 0 ]; then
-  { echo "$BEGIN"; for d in "$@"; do printf '0.0.0.0 %s\n:: %s\n' "$d" "$d"; done; echo "$END"; } >> "$tmp"
+case "${1:-}" in block|unblock) ;; *) echo "usage: $0 block|unblock" >&2; exit 2 ;; esac
+[ "$#" -eq 1 ] || { echo "usage: $0 block|unblock (the domains are built in)" >&2; exit 2; }
+# A start marker without an end marker after it: stripping would delete every line below it.
+/usr/bin/awk -v b="$BEGIN" -v e="$END" '$0 == b { open = 1 } $0 == e { open = 0 } END { exit open }' "$HOSTS" \
+  || { echo "the claude-guard end marker is missing in $HOSTS; fix the file by hand" >&2; exit 3; }
+tmp=$(/usr/bin/mktemp /etc/hosts.claude-guard.XXXXXX)
+trap '/bin/rm -f "$tmp"' EXIT
+/usr/bin/awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$HOSTS" > "$tmp"
+if [ "$1" = block ] && [ "${#DOMAINS[@]}" -gt 0 ]; then
+  { echo "$BEGIN"; for d in "${DOMAINS[@]}"; do printf '0.0.0.0 %s\n:: %s\n' "$d" "$d"; done; echo "$END"; } >> "$tmp"
 fi
-cmp -s "$tmp" "$HOSTS" && exit 0
-cat "$tmp" > "$HOSTS"   # rewrite in place: keeps the file's owner and permissions
-dscacheutil -flushcache 2>/dev/null || true
-killall -HUP mDNSResponder 2>/dev/null || true
+/usr/bin/cmp -s "$tmp" "$HOSTS" && exit 0
+/bin/cat "$tmp" > "$HOSTS"   # rewrite in place: keeps the file's owner and permissions
+/usr/bin/dscacheutil -flushcache 2>/dev/null || true
+/usr/bin/killall -HUP mDNSResponder 2>/dev/null || true
 HOSTS_HELPER_EOF
 }
 
@@ -727,6 +759,22 @@ block_domains() {
   if cfg_exists BLOCK_DOMAINS; then cfg_get BLOCK_DOMAINS ""; else printf '%s' "$DEFAULT_BLOCK_DOMAINS"; fi
 }
 
+# block_domains as space-separated, trimmed names; fails on anything that isn't a plain domain name.
+domain_words() {
+  local arr d out=()
+  IFS=',' read -r -a arr <<< "$(block_domains)"
+  for d in "${arr[@]+"${arr[@]}"}"; do
+    d=$(printf '%s' "$d" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+    [ -z "$d" ] && continue
+    [[ "$d" =~ $DOMAIN_RE ]] || { say "!!  BLOCK_DOMAINS: not a domain name: $d"; return 1; }
+    out+=("$d")
+  done
+  printf '%s' "${out[*]+"${out[*]}"}"
+}
+
+# The domains built into the installed helper (empty if there is none).
+helper_domains() { sed -n -E 's/^DOMAINS=\((.*)\)$/\1/p' "$HOSTS_HELPER" 2>/dev/null; }
+
 # Runs a shell command as root through the macOS password dialog (works from a terminal and from Raycast).
 as_admin() {
   local escaped=${1//\\/\\\\}
@@ -734,39 +782,59 @@ as_admin() {
   osascript -e "do shell script \"$escaped\" with administrator privileges" >/dev/null
 }
 
-# Installs (or updates) the helper and its sudoers rule. Skipped when nothing would change.
+# Installs (or updates) the helper and its sudoers rule. Skipped when nothing would change. The files'
+# content travels inside the root command (base64), so nothing you own is copied as root.
 install_hosts_helper() {
-  if [ -z "$(block_domains)" ]; then
+  local words user helper sudoers legacy="" old_ifs p rm_legacy=""
+  words=$(domain_words) || { say "!!  Domain blocking was NOT set up. Fix BLOCK_DOMAINS and run Install again."; return 0; }
+  if [ -z "$words" ]; then
     say "OK  Domain blocking is off (BLOCK_DOMAINS is empty)"
     return 0
   fi
-  local user stage
   user=$(id -un)
   [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || { say "!!  Unusual user name ($user); skipped domain blocking."; return 0; }
-  stage=$(mktemp -d "${TMPDIR:-/tmp}/claude-guard.XXXXXX") || { say "!!  Could not create a temp folder; skipped domain blocking."; return 0; }
-  emit_hosts_helper > "$stage/helper"
-  printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$HOSTS_HELPER" > "$stage/sudoers"
-  if cmp -s "$stage/helper" "$HOSTS_HELPER" && sudo -n -l "$HOSTS_HELPER" >/dev/null 2>&1; then
+  [[ "$HOSTS_HELPER" =~ ^/[A-Za-z0-9._/-]+$ ]] || { say "!!  HOSTS_HELPER must be a plain absolute path; skipped domain blocking."; return 0; }
+  helper=$(emit_hosts_helper "$words")
+  sudoers="$user ALL=(root) NOPASSWD: $HOSTS_HELPER block, $HOSTS_HELPER unblock"
+
+  old_ifs=$IFS; IFS=':'
+  for p in $LEGACY_HOSTS_HELPERS; do
+    [ -n "$p" ] && [ "$p" != "$HOSTS_HELPER" ] && [ -e "$p" ] && legacy="$legacy '$p'"
+  done
+  IFS=$old_ifs
+
+  if printf '%s\n' "$helper" | cmp -s - "$HOSTS_HELPER" && sudo -n -l "$HOSTS_HELPER" block >/dev/null 2>&1 && [ -z "$legacy" ]; then
     say "OK  Domain blocking helper is up to date ($HOSTS_HELPER)"
-  else
-    say "Setting up domain blocking: macOS will ask for your password once..."
-    if as_admin "/usr/sbin/visudo -cf '$stage/sudoers' && mkdir -p '$(dirname "$HOSTS_HELPER")' && install -o root -g wheel -m 755 '$stage/helper' '$HOSTS_HELPER' && install -o root -g wheel -m 440 '$stage/sudoers' '$HOSTS_SUDOERS'"; then
-      say "OK  Installed the domain blocking helper ($HOSTS_HELPER, $HOSTS_SUDOERS)"
-    else
-      say "!!  Domain blocking was NOT set up (password dialog cancelled or failed). Run Install again to retry."
-    fi
+    return 0
   fi
-  rm -rf "$stage"
+  [ -n "$legacy" ] && rm_legacy="; /bin/rm -f $legacy"
+  say "Setting up domain blocking: macOS will ask for your password once..."
+  if as_admin "set -e; d=\$(/usr/bin/mktemp -d /private/var/tmp/claude-guard.XXXXXX); trap '/bin/rm -rf \"\$d\"' EXIT; \
+echo $(printf '%s\n' "$helper" | base64 | tr -d '\n') | /usr/bin/base64 -D > \"\$d/helper\"; \
+echo $(printf '%s\n' "$sudoers" | base64 | tr -d '\n') | /usr/bin/base64 -D > \"\$d/sudoers\"; \
+/usr/sbin/visudo -cqf \"\$d/sudoers\"; /bin/mkdir -p '$(dirname "$HOSTS_HELPER")'; \
+/usr/bin/install -o root -g wheel -m 755 \"\$d/helper\" '$HOSTS_HELPER'; \
+/usr/bin/install -o root -g wheel -m 440 \"\$d/sudoers\" '$HOSTS_SUDOERS'$rm_legacy"; then
+    say "OK  Installed the domain blocking helper ($HOSTS_HELPER, $HOSTS_SUDOERS)"
+  else
+    say "!!  Domain blocking was NOT set up (password dialog cancelled or failed). Run Install again to retry."
+  fi
 }
 
-# Removes the hosts block, the helper and the sudoers rule.
+# Removes the hosts block, the helper (and earlier copies) and the sudoers rule.
 uninstall_hosts_helper() {
-  [ -e "$HOSTS_HELPER" ] || [ -e "$HOSTS_SUDOERS" ] || return 0
+  local files="" p old_ifs=$IFS
+  IFS=':'
+  for p in "$HOSTS_HELPER" $LEGACY_HOSTS_HELPERS "$HOSTS_SUDOERS"; do
+    [ -n "$p" ] && [ -e "$p" ] && files="$files '$p'"
+  done
+  IFS=$old_ifs
+  [ -n "$files" ] || return 0
   sudo -n "$HOSTS_HELPER" unblock >/dev/null 2>&1
-  if as_admin "rm -f '$HOSTS_HELPER' '$HOSTS_SUDOERS'"; then
+  if as_admin "/bin/rm -f$files"; then
     say "OK  Removed the domain blocking helper (and its block in /etc/hosts)"
   else
-    say "!!  Could not remove $HOSTS_HELPER / $HOSTS_SUDOERS (password dialog cancelled). Run Uninstall again."
+    say "!!  Could not remove$files (password dialog cancelled). Run Uninstall again."
   fi
 }
 
@@ -900,9 +968,16 @@ do_install() {
   migrate_legacy
   write_default_config
 
-  case "$CLAUDE_GUARD_DIR" in *']==]'*) die "CLAUDE_GUARD_DIR must not contain ]==]" ;; esac
+  local v
+  for v in CLAUDE_GUARD_DIR HOSTS_HELPER $(compgen -v DEFAULT_); do
+    case "${!v}" in *']==]'*) die "$v must not contain ]==]" ;; esac
+  done
   {
     printf 'local CONFIG_DIR = [==[%s]==]\n' "$CLAUDE_GUARD_DIR"
+    printf 'local HOSTS_HELPER = [==[%s]==]\n' "$HOSTS_HELPER"
+    printf 'local DEFAULTS = {'
+    for v in $(compgen -v DEFAULT_); do printf ' %s = [==[%s]==],' "${v#DEFAULT_}" "${!v}"; done
+    printf ' }\n'
     emit_module
   } > "$MODULE_FILE.tmp" && mv "$MODULE_FILE.tmp" "$MODULE_FILE" || die "Could not write $MODULE_FILE"
   say "OK  Installed the guard module ($MODULE_FILE)"
@@ -991,6 +1066,7 @@ do_status() {
   else
     say "Blocked domains:   $(block_domains | sed 's/,/, /g')"
     if [ ! -x "$HOSTS_HELPER" ]; then say "                   helper NOT installed (run Install)"
+    elif [ "$(helper_domains)" != "$(domain_words 2>/dev/null)" ]; then say "                   helper blocks different domains ($(helper_domains)); run Install to update it"
     elif grep -qF "# >>> claude-guard >>>" /etc/hosts 2>/dev/null; then say "                   BLOCKED right now (/etc/hosts)"
     else say "                   not blocked right now"; fi
   fi
