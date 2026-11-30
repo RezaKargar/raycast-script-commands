@@ -1,0 +1,63 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "claude-guard",
+  "title": "Claude Guard",
+  "description": "Settings and controls for Claude Guard: quit an app when the Mac is on an untrusted Wi-Fi without Cisco AnyConnect.",
+  "icon": "extension-icon.png",
+  "author": "rezakargar",
+  "license": "MIT",
+  "categories": [
+    "System"
+  ],
+  "commands": [
+    {
+      "name": "manage",
+      "title": "Manage Claude Guard",
+      "subtitle": "Claude Guard",
+      "description": "Shows Claude Guard's status and installs, updates, tests or uninstalls it.",
+      "mode": "view",
+      "icon": "extension-icon.png"
+    },
+    {
+      "name": "settings",
+      "title": "Claude Guard Settings",
+      "subtitle": "Claude Guard",
+      "description": "Edits every Claude Guard setting and the trusted Wi-Fi names in a form.",
+      "mode": "view",
+      "icon": "extension-icon.png"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "guardDir",
+      "title": "Settings Folder",
+      "description": "Where Claude Guard keeps its config and trusted Wi-Fi list (the script's CLAUDE_GUARD_DIR).",
+      "type": "textfield",
+      "required": false,
+      "default": "~/.claude-guard"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.12.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "eslint": "^9",
+    "prettier": "^3",
+    "typescript": "^5"
+  },
+  "scripts": {
+    "sync-script": "node scripts/sync-script.mjs",
+    "postinstall": "node scripts/sync-script.mjs",
+    "predev": "node scripts/sync-script.mjs",
+    "prebuild": "node scripts/sync-script.mjs",
+    "prelint": "node scripts/sync-script.mjs",
+    "build": "ray build",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix"
+  }
+}

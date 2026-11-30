@@ -1,0 +1,4 @@
+node_modules
+raycast-env.d.ts
+dist
+src/lib/script.generated.ts
