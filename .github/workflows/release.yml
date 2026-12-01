@@ -1,0 +1,48 @@
+name: Release
+
+# Push a tag named <extension>-v<version> (for example claude-guard-v1.0.0) and this builds that
+# extension and publishes a GitHub Release for it. See "Releasing" in the README.
+on:
+  push:
+    tags:
+      - "claude-guard-v*"
+      - "k8s-checks-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Fails unless the tag, package.json, the script (Claude Guard) and CHANGELOG.md agree on the version.
+      - name: Check the tag and prepare the assets
+        id: prepare
+        run: scripts/prepare-release.sh "$GITHUB_REF_NAME" release
+
+      # Proves the tagged extension installs and compiles before anything is published.
+      - name: Build the extension
+        working-directory: extensions/${{ steps.prepare.outputs.name }}
+        run: |
+          npm ci
+          npx ray build -e dist -o "$RUNNER_TEMP/extension-build"
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.prepare.outputs.title }}
+          PRERELEASE: ${{ steps.prepare.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" release/assets/* \
+            --verify-tag \
+            --title "$TITLE" \
+            --notes-file release/notes.md \
+            "${flags[@]}"
