@@ -38,6 +38,8 @@ CLAUDE_GUARD_VERSION=1.0.0
 : "${DEFAULT_VPN_SERVICE_IDS:=com.cisco.anyconnect,com.cisco.secureclient}"
 : "${DEFAULT_POLL_SECONDS:=1}"
 : "${DEFAULT_GRACE_SECONDS:=0}"
+: "${DEFAULT_CLOSE_WHEN_NO_WIFI:=true}"
+: "${DEFAULT_NO_WIFI_GRACE_SECONDS:=1}"
 : "${DEFAULT_FORCE_QUIT_AFTER:=2}"
 : "${DEFAULT_VPN_TIMEOUT_SECONDS:=3}"
 : "${DEFAULT_KEEP_BLOCKED:=true}"
@@ -240,6 +242,8 @@ local S = {
   vpnServiceIDs     = list(cfg.VPN_SERVICE_IDS == nil and "com.cisco.anyconnect,com.cisco.secureclient" or cfg.VPN_SERVICE_IDS),
   pollSeconds       = math.max(0.2, num(cfg.POLL_SECONDS, 1)),
   graceSeconds      = math.max(0, num(cfg.GRACE_SECONDS, 0)),
+  closeWhenNoWifi   = bool(cfg.CLOSE_WHEN_NO_WIFI, true),
+  noWifiGraceSeconds = math.max(0, num(cfg.NO_WIFI_GRACE_SECONDS, 1)),
   forceQuitAfter    = optionalSeconds(cfg.FORCE_QUIT_AFTER, 2),
   vpnTimeoutSeconds = math.max(1, num(cfg.VPN_TIMEOUT_SECONDS, 3)),
   keepBlocked       = bool(cfg.KEEP_BLOCKED, true),
@@ -480,6 +484,13 @@ end
 ----------------------------------------------------------------------
 -- The check
 ----------------------------------------------------------------------
+-- True when the Mac has no network at all: no primary interface, so Wi-Fi is off or not joined and there is
+-- no wired link either. A Wi-Fi we can't name (Location Services not allowed) or an Ethernet link has one.
+local function noNetwork()
+  local ok, v4, v6 = pcall(hs.network.primaryInterfaces)
+  return ok and not v4 and not v6
+end
+
 local function check()
   if checking then return end
 
@@ -489,10 +500,21 @@ local function check()
   local ssid = hs.wifi.currentNetwork()
   if T.pretendUntrusted then ssid = ssid or "(simulated)" end
 
-  -- No Wi-Fi name (Wi-Fi off, not joined, or Location permission missing): nothing to judge.
-  if not ssid then clearBlock(); return end
+  -- No Wi-Fi name. With no network at all, the Mac has left the trusted network, so it is handled like an
+  -- untrusted Wi-Fi (the VPN still allows it). Otherwise (a wired link, or Location Services not allowed so
+  -- the name can't be read) there is nothing to judge. Until a trusted Wi-Fi has been saved, nothing is
+  -- trusted yet, so nothing is judged either.
+  local offline = false
+  if not ssid then
+    if S.closeWhenNoWifi and next(trustedSSIDs) ~= nil and noNetwork() then
+      offline = true
+    else
+      clearBlock()
+      return
+    end
+  end
 
-  if not T.pretendUntrusted then
+  if not offline and not T.pretendUntrusted then
     -- First run: trust the Wi-Fi we're on right now.
     if next(trustedSSIDs) == nil then
       if S.learnTrusted then learnTrusted(ssid) end
@@ -534,7 +556,8 @@ local function check()
       log.w("can't read the Cisco VPN state (" .. state .. "); treating it as not connected")
     end
 
-    if now - blockedSince < S.graceSeconds then return end
+    local grace = offline and S.noWifiGraceSeconds or S.graceSeconds -- a short wait: Wi-Fi often drops briefly
+    if now - blockedSince < grace then return end
     local current = runningApps()
     if #current == 0 then return end
 
@@ -547,8 +570,9 @@ local function check()
     else
       why = "without Cisco AnyConnect"
     end
+    local where = offline and "no Wi-Fi or wired network" or ('Wi-Fi "' .. ssid .. '"')
     enforce(current, (T.active and "[TEST] " or "") .. "Closed " .. tostring(current[1]:name()) ..
-      ' - Wi-Fi "' .. ssid .. '" ' .. why, unreadable and 8 or 4)
+      " - " .. where .. " " .. why, unreadable and 8 or 4)
   end)
 end
 M._check = check -- exposed for testing
@@ -662,6 +686,14 @@ POLL_SECONDS=$DEFAULT_POLL_SECONDS
 # Seconds on an untrusted Wi-Fi without the VPN before the app is quit. 0 = immediately.
 # Raise it if AnyConnect auto-connects a few seconds after you join a network.
 GRACE_SECONDS=$DEFAULT_GRACE_SECONDS
+
+# true = also quit the app when there is no network at all: Wi-Fi off or not joined, and no wired
+# (Ethernet) link. Cisco AnyConnect connected still allows it. false = only judge Wi-Fi names.
+CLOSE_WHEN_NO_WIFI=$DEFAULT_CLOSE_WHEN_NO_WIFI
+
+# Seconds to wait in that case before quitting. Short, but Wi-Fi often drops for a moment after waking
+# from sleep or when roaming: raise it if the app closes when it shouldn't.
+NO_WIFI_GRACE_SECONDS=$DEFAULT_NO_WIFI_GRACE_SECONDS
 
 # Seconds before force-quitting an app that ignores the quit request. off = never.
 FORCE_QUIT_AFTER=$DEFAULT_FORCE_QUIT_AFTER
@@ -846,6 +878,7 @@ do_status() {
   fi
   say "Poll / grace:      every $(cfg_get POLL_SECONDS "$DEFAULT_POLL_SECONDS")s / $(cfg_get GRACE_SECONDS "$DEFAULT_GRACE_SECONDS")s"
   say "Keep blocked:      $(cfg_get KEEP_BLOCKED "$DEFAULT_KEEP_BLOCKED")"
+  say "No network:        close=$(cfg_get CLOSE_WHEN_NO_WIFI "$DEFAULT_CLOSE_WHEN_NO_WIFI"), wait $(cfg_get NO_WIFI_GRACE_SECONDS "$DEFAULT_NO_WIFI_GRACE_SECONDS")s"
   vpn_status_lines
   if has_entries "$SSID_FILE"; then
     say "Trusted Wi-Fi:     $(grep -vE '^[[:space:]]*(#|$)' "$SSID_FILE" | paste -sd ',' - | sed 's/,/, /g')"

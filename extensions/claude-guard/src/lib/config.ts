@@ -13,11 +13,13 @@ export type Settings = {
   vpnServiceIds: string;
   pollSeconds: string;
   graceSeconds: string;
+  noWifiGraceSeconds: string;
   forceQuitAfter: string;
   vpnTimeoutSeconds: string;
   testExpiryMinutes: string;
   keepBlocked: boolean;
   learnTrusted: boolean;
+  closeWhenNoWifi: boolean;
   /** One Wi-Fi name per line. Stored in trusted_ssids.txt, not in the config file. */
   trustedSsids: string;
 };
@@ -32,16 +34,18 @@ export const DEFAULT_SETTINGS: Settings = {
   vpnServiceIds: "com.cisco.anyconnect,com.cisco.secureclient",
   pollSeconds: "1",
   graceSeconds: "0",
+  noWifiGraceSeconds: "1",
   forceQuitAfter: "2",
   vpnTimeoutSeconds: "3",
   testExpiryMinutes: "120",
   keepBlocked: true,
   learnTrusted: true,
+  closeWhenNoWifi: true,
   trustedSsids: "",
 };
 
-type StringProp = Exclude<keyof Settings, "keepBlocked" | "learnTrusted" | "trustedSsids">;
-type BoolProp = "keepBlocked" | "learnTrusted";
+type StringProp = Exclude<keyof Settings, "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "trustedSsids">;
+type BoolProp = "keepBlocked" | "learnTrusted" | "closeWhenNoWifi";
 
 type Entry =
   | { key: string; prop: StringProp; kind: "string"; comment: string[] }
@@ -105,6 +109,24 @@ const ENTRIES: Entry[] = [
     comment: [
       "Seconds on an untrusted Wi-Fi without the VPN before the app is quit. 0 = immediately.",
       "Raise it if AnyConnect auto-connects a few seconds after you join a network.",
+    ],
+  },
+  {
+    key: "CLOSE_WHEN_NO_WIFI",
+    prop: "closeWhenNoWifi",
+    kind: "bool",
+    comment: [
+      "true = also quit the app when there is no network at all: Wi-Fi off or not joined, and no wired",
+      "(Ethernet) link. Cisco AnyConnect connected still allows it. false = only judge Wi-Fi names.",
+    ],
+  },
+  {
+    key: "NO_WIFI_GRACE_SECONDS",
+    prop: "noWifiGraceSeconds",
+    kind: "string",
+    comment: [
+      "Seconds to wait in that case before quitting. Short, but Wi-Fi often drops for a moment after waking",
+      "from sleep or when roaming: raise it if the app closes when it shouldn't.",
     ],
   },
   {
@@ -276,6 +298,8 @@ export function validateSettings(s: Settings): Errors {
 
   if (!isNumber(s.pollSeconds) || Number(s.pollSeconds) < 0.2) errors.pollSeconds = "A number, at least 0.2";
   if (!isNumber(s.graceSeconds) || Number(s.graceSeconds) < 0) errors.graceSeconds = "A number, 0 or more";
+  if (!isNumber(s.noWifiGraceSeconds) || Number(s.noWifiGraceSeconds) < 0)
+    errors.noWifiGraceSeconds = "A number, 0 or more";
   if (!isNumber(s.vpnTimeoutSeconds) || Number(s.vpnTimeoutSeconds) < 1)
     errors.vpnTimeoutSeconds = "A number, at least 1";
   if (!isNumber(s.testExpiryMinutes) || Number(s.testExpiryMinutes) <= 0) errors.testExpiryMinutes = "A number above 0";

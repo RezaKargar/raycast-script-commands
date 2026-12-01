@@ -16,6 +16,7 @@ export default function SettingsForm() {
       vpnServiceIds: (v) => validateField("vpnServiceIds", v ?? ""),
       pollSeconds: (v) => validateField("pollSeconds", v ?? ""),
       graceSeconds: (v) => validateField("graceSeconds", v ?? ""),
+      noWifiGraceSeconds: (v) => validateField("noWifiGraceSeconds", v ?? ""),
       forceQuitAfter: (v) => validateField("forceQuitAfter", v ?? ""),
       vpnTimeoutSeconds: (v) => validateField("vpnTimeoutSeconds", v ?? ""),
       testExpiryMinutes: (v) => validateField("testExpiryMinutes", v ?? ""),
@@ -116,6 +117,16 @@ export default function SettingsForm() {
         title="Wait before quitting (s)"
         info="Seconds on an untrusted Wi-Fi without the VPN before quitting. 0 = immediately. Raise it if AnyConnect auto-connects a few seconds after you join a network."
         {...itemProps.graceSeconds}
+      />
+      <Form.Checkbox
+        label="Also quit when there is no network"
+        info="Wi-Fi off or not joined, and no wired (Ethernet) link. Cisco AnyConnect connected still allows it. Off: only Wi-Fi names are judged."
+        {...itemProps.closeWhenNoWifi}
+      />
+      <Form.TextField
+        title="Wait with no network (s)"
+        info="Seconds to wait before quitting when there is no network. Short, but Wi-Fi often drops for a moment after waking from sleep or when roaming: raise it if the app closes when it shouldn't."
+        {...itemProps.noWifiGraceSeconds}
       />
       <Form.TextField
         title="Force quit after (s)"

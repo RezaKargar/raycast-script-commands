@@ -6,6 +6,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Quits the app when the Mac has no network at all (Wi-Fi off or not joined, and no wired link), unless Cisco AnyConnect is connected, so leaving the trusted network by turning Wi-Fi off is covered too. It waits 1 second first, because Wi-Fi often drops briefly after waking from sleep. Controlled by `CLOSE_WHEN_NO_WIFI` (on by default) and `NO_WIFI_GRACE_SECONDS`, both in the settings form and shown by Status.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
