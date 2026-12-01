@@ -10,7 +10,7 @@
 # Usage: claude-guard.sh <action> [trusted Wi-Fi name]      (run it with "help" for the actions)
 
 # Version of this script and of the rule it installs. Bump it with a release (README: "Releasing").
-CLAUDE_GUARD_VERSION=1.0.0
+CLAUDE_GUARD_VERSION=1.1.0
 
 # ------------------------------------------------------------------------------
 # Configuration

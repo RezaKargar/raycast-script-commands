@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "claude-guard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Claude Guard",
   "description": "Settings and controls for Claude Guard: quit an app when the Mac is on an untrusted Wi-Fi without Cisco AnyConnect.",
   "icon": "extension-icon.png",
