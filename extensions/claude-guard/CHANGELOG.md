@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
 ### Added
 
 - `status` and `install` check GitHub for a newer Claude Guard release and say so. Status always shows a "Latest release" line (newer, up to date, couldn't check, or off); Install only speaks up when there is a newer one. It only reports: nothing is downloaded or installed. One small request to api.github.com, at most every 6 hours (a failed lookup is retried after 10 minutes). `CHECK_FOR_UPDATES=false` ("Check GitHub for a newer release" in the settings form) turns it off.
