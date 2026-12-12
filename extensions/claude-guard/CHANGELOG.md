@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Changed
 
 - The app is now force-quit at once (SIGKILL) instead of being asked to quit first, so it can no longer ask "quit anyway?" when it is in the middle of something. Anything it had not saved is lost. This applies to configs that already exist, with no change needed. `FORCE_QUIT=false` ("Force quit at once" in the settings form) brings back the old behaviour: a normal quit request, then force-quit after `FORCE_QUIT_AFTER` seconds, which now only applies in that case. Run Install / update to load the new rule.
