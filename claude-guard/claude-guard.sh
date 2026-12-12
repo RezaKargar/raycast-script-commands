@@ -28,6 +28,8 @@ CLAUDE_GUARD_VERSION=1.2.0
 : "${HS_START_TIMEOUT:=20}"                           # seconds to wait for Hammerspoon to start
 : "${EXTRA_PATH:=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin}"
 : "${SCUTIL:=/usr/sbin/scutil}"                         # macOS tool that lists VPN services (Status only)
+: "${RELEASES_REPO:=RezaKargar/raycast-script-commands}"  # GitHub repository (owner/name) whose releases Status and Install look at
+: "${UPDATE_CHECK_TTL:=21600}"                        # seconds a release lookup is reused (a failed one is retried after 10 minutes)
 
 # Defaults written into the config file the first time you install:
 : "${DEFAULT_TARGET_BUNDLE_IDS:=com.anthropic.claudefordesktop}"
@@ -46,6 +48,7 @@ CLAUDE_GUARD_VERSION=1.2.0
 : "${DEFAULT_KEEP_BLOCKED:=true}"
 : "${DEFAULT_LEARN_TRUSTED:=true}"
 : "${DEFAULT_TEST_EXPIRY_MINUTES:=120}"
+: "${DEFAULT_CHECK_FOR_UPDATES:=true}"
 
 set -u
 export PATH="$EXTRA_PATH:$PATH"
@@ -723,6 +726,11 @@ LEARN_TRUSTED=$DEFAULT_LEARN_TRUSTED
 
 # Test mode switches itself off after this many minutes.
 TEST_EXPIRY_MINUTES=$DEFAULT_TEST_EXPIRY_MINUTES
+
+# true = Status and Install look up the newest Claude Guard release on GitHub (one small request to
+# api.github.com, at most every 6 hours) and say when a newer one exists. It only tells you: nothing is
+# downloaded or installed. false = never contact GitHub.
+CHECK_FOR_UPDATES=$DEFAULT_CHECK_FOR_UPDATES
 EOF
   say "OK  Wrote default config ($CONFIG_FILE)"
 }
@@ -811,6 +819,8 @@ do_install() {
   say "(macOS needs Location before any app can read the Wi-Fi name)."
   say "Once Location is allowed, an on-screen message shows the trusted Wi-Fi it saved."
   say "Settings: $CONFIG_FILE    Trusted Wi-Fi: $SSID_FILE"
+
+  install_release_notice
 }
 
 # What the guard can see of the VPN right now: the AnyConnect command-line tool and/or macOS's VPN list.
@@ -856,6 +866,109 @@ vpn_status_lines() {
   fi
 }
 
+# True if dotted version $1 is newer than $2. Only the numbers count: "1.10.0" > "1.9.0", and a suffix such
+# as -beta.1 is ignored.
+version_newer() {
+  local -a a b
+  local i x y
+  IFS=. read -r -a a <<< "${1%%[-+]*}"
+  IFS=. read -r -a b <<< "${2%%[-+]*}"
+  for i in 0 1 2 3; do
+    x=${a[i]:-0}; y=${b[i]:-0}
+    x=${x//[!0-9]/}; y=${y//[!0-9]/}
+    x=$((10#${x:-0})); y=$((10#${y:-0}))
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+  done
+  return 1
+}
+
+update_check_enabled() {
+  case "$(cfg_get CHECK_FOR_UPDATES "$DEFAULT_CHECK_FOR_UPDATES" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+release_url() { printf 'https://github.com/%s/releases/tag/claude-guard-v%s' "$RELEASES_REPO" "$1"; }
+
+# Finds the newest stable Claude Guard release on GitHub and puts its version in LATEST_VERSION.
+# Returns 0 if found, 2 if the repository has no such release, 1 if it can't tell (offline, rate limited, ...).
+# Only tags named claude-guard-v<version> count (the repository also releases other extensions), and
+# prereleases (a "-" in the version) are skipped. The answer is kept in the settings folder for
+# UPDATE_CHECK_TTL seconds (10 minutes for a failure), so Status stays quick. It only reads; it never downloads
+# or runs anything from GitHub.
+UPDATE_CACHE_NAME=latest-release
+latest_release() {
+  local cache="$CLAUDE_GUARD_DIR/$UPDATE_CACHE_NAME" now at state ver body best="" t
+  LATEST_VERSION=""
+  now=$(date +%s)
+
+  if [ -f "$cache" ]; then
+    read -r at state ver < "$cache" || true
+    case "$at" in ''|*[!0-9]*) at=0 ;; esac
+    if [ "$at" -le "$now" ]; then
+      case "$state" in
+        ok)   if [[ "$ver" =~ ^[0-9][0-9A-Za-z.+-]*$ ]] && [ $((now - at)) -lt "$UPDATE_CHECK_TTL" ]; then LATEST_VERSION=$ver; return 0; fi ;;
+        none) if [ $((now - at)) -lt "$UPDATE_CHECK_TTL" ]; then return 2; fi ;;
+        fail) if [ $((now - at)) -lt 600 ]; then return 1; fi ;;
+      esac
+    fi
+  fi
+
+  state=fail
+  if command -v curl >/dev/null 2>&1 &&
+     body=$(curl -fsS --connect-timeout 2 --max-time 4 -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$RELEASES_REPO/releases?per_page=50" 2>/dev/null); then
+    state=none
+    while IFS= read -r t; do
+      case "$t" in *-*) continue ;; esac # prerelease
+      if [ -z "$best" ] || version_newer "$t" "$best"; then best=$t; fi
+    done < <(printf '%s' "$body" | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"claude-guard-v[0-9][0-9A-Za-z.+-]*"' \
+               | sed -E 's/.*claude-guard-v//; s/"$//')
+    if [ -n "$best" ]; then state=ok; LATEST_VERSION=$best; fi
+  fi
+
+  if [ -d "$CLAUDE_GUARD_DIR" ]; then
+    { printf '%s %s %s\n' "$now" "$state" "$LATEST_VERSION" > "$cache.$$" && mv -f "$cache.$$" "$cache"; } 2>/dev/null || rm -f "$cache.$$" 2>/dev/null
+  fi
+  case "$state" in ok) return 0 ;; none) return 2 ;; *) return 1 ;; esac
+}
+
+# The newest release, in words, for Status.
+status_release_lines() {
+  local rc=0
+  if ! update_check_enabled; then
+    say "Latest release:    not checked (CHECK_FOR_UPDATES is off)"
+    return 0
+  fi
+  latest_release || rc=$?
+  case "$rc" in
+    0)
+      if version_newer "$LATEST_VERSION" "$CLAUDE_GUARD_VERSION"; then
+        say "Latest release:    $LATEST_VERSION is available (this script is $CLAUDE_GUARD_VERSION)"
+        say "                   $(release_url "$LATEST_VERSION")"
+        say "                   Download it, or git pull in your checkout, then run Install."
+      elif version_newer "$CLAUDE_GUARD_VERSION" "$LATEST_VERSION"; then
+        say "Latest release:    $LATEST_VERSION (this script, $CLAUDE_GUARD_VERSION, is newer: not released yet)"
+      else
+        say "Latest release:    $LATEST_VERSION (up to date)"
+      fi ;;
+    2) say "Latest release:    none published yet on github.com/$RELEASES_REPO" ;;
+    *) say "Latest release:    couldn't check (offline, or GitHub unreachable)" ;;
+  esac
+}
+
+# After Install: only speaks up when there is something to say.
+install_release_notice() {
+  update_check_enabled || return 0
+  latest_release || return 0
+  version_newer "$LATEST_VERSION" "$CLAUDE_GUARD_VERSION" || return 0
+  say ""
+  say "A newer Claude Guard release is available: $LATEST_VERSION (this script is $CLAUDE_GUARD_VERSION)"
+  say "$(release_url "$LATEST_VERSION")"
+}
+
 # The version stamped into the installed module (empty if it was installed before versions existed).
 installed_rule_version() {
   sed -n 's/^local GUARD_VERSION = \[==\[\(.*\)\]==\]$/\1/p' "$MODULE_FILE" 2>/dev/null | head -n 1
@@ -881,6 +994,7 @@ do_status() {
       say "Installed rule:    $rule (this script is $CLAUDE_GUARD_VERSION): run Install to update"
     fi
   fi
+  status_release_lines
   say ""
   say "Settings folder:   $CLAUDE_GUARD_DIR"
   say "Target app(s):     $(cfg_get TARGET_APP_NAMES "(not set)")  [$(cfg_get TARGET_BUNDLE_IDS "-")]"
@@ -958,7 +1072,7 @@ Usage: claude-guard.sh <action> [trusted Wi-Fi name]
 Actions:
   install [name]  Install or update Hammerspoon and the rule. A name replaces the trusted
                   Wi-Fi list; without one, the Wi-Fi you're on is learned on first start.
-  status          Show whether it is installed and running, the settings and test mode.
+  status          Show whether it is installed and running, the settings, test mode and the newest release.
   version         Print the version of this script.
   test-on         Test mode: quit the configured test app instead of the target app.
   test-now        Test mode, pretending the current Wi-Fi is untrusted.

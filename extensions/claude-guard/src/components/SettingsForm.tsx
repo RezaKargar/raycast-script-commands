@@ -148,6 +148,11 @@ export default function SettingsForm() {
         info="Off: quit once, then leave the app alone until the next network change."
         {...itemProps.keepBlocked}
       />
+      <Form.Checkbox
+        label="Check GitHub for a newer release"
+        info="Status and Install look up the newest Claude Guard release on GitHub (one small request to api.github.com, at most every 6 hours) and say when a newer one exists. It only tells you: nothing is downloaded or installed. Off: GitHub is never contacted."
+        {...itemProps.checkForUpdates}
+      />
 
       <Form.Separator />
       <Form.Description

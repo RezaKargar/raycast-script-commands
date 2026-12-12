@@ -21,6 +21,7 @@ export type Settings = {
   learnTrusted: boolean;
   closeWhenNoWifi: boolean;
   forceQuit: boolean;
+  checkForUpdates: boolean;
   /** One Wi-Fi name per line. Stored in trusted_ssids.txt, not in the config file. */
   trustedSsids: string;
 };
@@ -43,14 +44,15 @@ export const DEFAULT_SETTINGS: Settings = {
   learnTrusted: true,
   closeWhenNoWifi: true,
   forceQuit: true,
+  checkForUpdates: true,
   trustedSsids: "",
 };
 
 type StringProp = Exclude<
   keyof Settings,
-  "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit" | "trustedSsids"
+  "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit" | "checkForUpdates" | "trustedSsids"
 >;
-type BoolProp = "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit";
+type BoolProp = "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit" | "checkForUpdates";
 
 type Entry =
   | { key: string; prop: StringProp; kind: "string"; comment: string[] }
@@ -178,6 +180,16 @@ const ENTRIES: Entry[] = [
     prop: "testExpiryMinutes",
     kind: "string",
     comment: ["Test mode switches itself off after this many minutes."],
+  },
+  {
+    key: "CHECK_FOR_UPDATES",
+    prop: "checkForUpdates",
+    kind: "bool",
+    comment: [
+      "true = Status and Install look up the newest Claude Guard release on GitHub (one small request to",
+      "api.github.com, at most every 6 hours) and say when a newer one exists. It only tells you: nothing is",
+      "downloaded or installed. false = never contact GitHub.",
+    ],
   },
 ];
 
