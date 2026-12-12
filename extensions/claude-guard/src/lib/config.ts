@@ -20,6 +20,7 @@ export type Settings = {
   keepBlocked: boolean;
   learnTrusted: boolean;
   closeWhenNoWifi: boolean;
+  forceQuit: boolean;
   /** One Wi-Fi name per line. Stored in trusted_ssids.txt, not in the config file. */
   trustedSsids: string;
 };
@@ -41,11 +42,15 @@ export const DEFAULT_SETTINGS: Settings = {
   keepBlocked: true,
   learnTrusted: true,
   closeWhenNoWifi: true,
+  forceQuit: true,
   trustedSsids: "",
 };
 
-type StringProp = Exclude<keyof Settings, "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "trustedSsids">;
-type BoolProp = "keepBlocked" | "learnTrusted" | "closeWhenNoWifi";
+type StringProp = Exclude<
+  keyof Settings,
+  "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit" | "trustedSsids"
+>;
+type BoolProp = "keepBlocked" | "learnTrusted" | "closeWhenNoWifi" | "forceQuit";
 
 type Entry =
   | { key: string; prop: StringProp; kind: "string"; comment: string[] }
@@ -130,10 +135,22 @@ const ENTRIES: Entry[] = [
     ],
   },
   {
+    key: "FORCE_QUIT",
+    prop: "forceQuit",
+    kind: "bool",
+    comment: [
+      "true = quit the app instantly and for good (SIGKILL), even in the middle of a task, so it can't ask",
+      '"quit anyway?". Whatever it had not saved is lost. false = ask it to quit first (it may refuse or ask),',
+      "then force it after FORCE_QUIT_AFTER seconds.",
+    ],
+  },
+  {
     key: "FORCE_QUIT_AFTER",
     prop: "forceQuitAfter",
     kind: "string",
-    comment: ["Seconds before force-quitting an app that ignores the quit request. off = never."],
+    comment: [
+      "Only with FORCE_QUIT=false: seconds before force-quitting an app that ignores the quit request. off = never.",
+    ],
   },
   {
     key: "VPN_TIMEOUT_SECONDS",

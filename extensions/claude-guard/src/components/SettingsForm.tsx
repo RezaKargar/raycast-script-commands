@@ -128,9 +128,14 @@ export default function SettingsForm() {
         info="Seconds to wait before quitting when there is no network. Short, but Wi-Fi often drops for a moment after waking from sleep or when roaming: raise it if the app closes when it shouldn't."
         {...itemProps.noWifiGraceSeconds}
       />
+      <Form.Checkbox
+        label="Force quit at once (no confirmation)"
+        info="Quits the app instantly and for good (SIGKILL), even in the middle of a task, so it can't ask whether to quit. Whatever it had not saved is lost. Off: ask it to quit first (it may refuse or ask), then force it after the time below."
+        {...itemProps.forceQuit}
+      />
       <Form.TextField
         title="Force quit after (s)"
-        info='Seconds before force-quitting an app that ignores the quit request. "off" = never.'
+        info='Only when "Force quit at once" is off: seconds before force-quitting an app that ignores the quit request. "off" = never.'
         {...itemProps.forceQuitAfter}
       />
       <Form.TextField

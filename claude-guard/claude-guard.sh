@@ -40,6 +40,7 @@ CLAUDE_GUARD_VERSION=1.1.0
 : "${DEFAULT_GRACE_SECONDS:=0}"
 : "${DEFAULT_CLOSE_WHEN_NO_WIFI:=true}"
 : "${DEFAULT_NO_WIFI_GRACE_SECONDS:=1}"
+: "${DEFAULT_FORCE_QUIT:=true}"
 : "${DEFAULT_FORCE_QUIT_AFTER:=2}"
 : "${DEFAULT_VPN_TIMEOUT_SECONDS:=3}"
 : "${DEFAULT_KEEP_BLOCKED:=true}"
@@ -244,6 +245,7 @@ local S = {
   graceSeconds      = math.max(0, num(cfg.GRACE_SECONDS, 0)),
   closeWhenNoWifi   = bool(cfg.CLOSE_WHEN_NO_WIFI, true),
   noWifiGraceSeconds = math.max(0, num(cfg.NO_WIFI_GRACE_SECONDS, 1)),
+  forceQuit         = bool(cfg.FORCE_QUIT, true), -- absent key = on, so an older config gets it too
   forceQuitAfter    = optionalSeconds(cfg.FORCE_QUIT_AFTER, 2),
   vpnTimeoutSeconds = math.max(1, num(cfg.VPN_TIMEOUT_SECONDS, 3)),
   keepBlocked       = bool(cfg.KEEP_BLOCKED, true),
@@ -455,8 +457,14 @@ local function enforce(apps, reason, seconds)
   for _, app in ipairs(apps) do
     local pid = app:pid()
     if not quitPids[pid] then fresh = true; quitPids[pid] = true end
-    log.i("quitting " .. tostring(app:name()) .. " (" .. reason .. ")")
-    app:kill()
+    if S.forceQuit then
+      -- SIGKILL: the app can't ask "quit anyway?" or finish what it is doing, even in the middle of a task.
+      log.i("force quitting " .. tostring(app:name()) .. " (" .. reason .. ")")
+      app:kill9()
+    else
+      log.i("quitting " .. tostring(app:name()) .. " (" .. reason .. ")")
+      app:kill()
+    end
   end
   if not S.keepBlocked then handled = true end
 
@@ -464,7 +472,7 @@ local function enforce(apps, reason, seconds)
   if not fresh then return end
   hs.alert.show(reason, seconds or 4)
 
-  if S.forceQuitAfter then
+  if not S.forceQuit and S.forceQuitAfter then
     hs.timer.doAfter(S.forceQuitAfter, function()
       if not blockedSince then return end -- situation ended (e.g. VPN connected); leave it alone
       for _, app in ipairs(runningApps()) do
@@ -695,7 +703,12 @@ CLOSE_WHEN_NO_WIFI=$DEFAULT_CLOSE_WHEN_NO_WIFI
 # from sleep or when roaming: raise it if the app closes when it shouldn't.
 NO_WIFI_GRACE_SECONDS=$DEFAULT_NO_WIFI_GRACE_SECONDS
 
-# Seconds before force-quitting an app that ignores the quit request. off = never.
+# true = quit the app instantly and for good (SIGKILL), even in the middle of a task, so it can't ask
+# "quit anyway?". Whatever it had not saved is lost. false = ask it to quit first (it may refuse or ask),
+# then force it after FORCE_QUIT_AFTER seconds.
+FORCE_QUIT=$DEFAULT_FORCE_QUIT
+
+# Only with FORCE_QUIT=false: seconds before force-quitting an app that ignores the quit request. off = never.
 FORCE_QUIT_AFTER=$DEFAULT_FORCE_QUIT_AFTER
 
 # Give up on a hung VPN status query after this many seconds.
@@ -879,6 +892,7 @@ do_status() {
   say "Poll / grace:      every $(cfg_get POLL_SECONDS "$DEFAULT_POLL_SECONDS")s / $(cfg_get GRACE_SECONDS "$DEFAULT_GRACE_SECONDS")s"
   say "Keep blocked:      $(cfg_get KEEP_BLOCKED "$DEFAULT_KEEP_BLOCKED")"
   say "No network:        close=$(cfg_get CLOSE_WHEN_NO_WIFI "$DEFAULT_CLOSE_WHEN_NO_WIFI"), wait $(cfg_get NO_WIFI_GRACE_SECONDS "$DEFAULT_NO_WIFI_GRACE_SECONDS")s"
+  say "Force quit:        $(cfg_get FORCE_QUIT "$DEFAULT_FORCE_QUIT") (true = quit instantly with SIGKILL, no quit request)"
   vpn_status_lines
   if has_entries "$SSID_FILE"; then
     say "Trusted Wi-Fi:     $(grep -vE '^[[:space:]]*(#|$)' "$SSID_FILE" | paste -sd ',' - | sed 's/,/, /g')"
